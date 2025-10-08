@@ -1,0 +1,281 @@
+import React, { useState, useEffect } from 'react';
+import { Plus, Trash2, Car, CreditCard as Edit2, CircleCheck as CheckCircle, Circle as XCircle, RotateCcw } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
+import { api } from '../services/api';
+import { Ride } from '../types';
+import CreateRideForm from '../components/CreateRideForm';
+import EditRideModal from '../components/EditRideModal';
+import { supabase } from '../config/supabase';
+
+const DriverDashboard: React.FC = () => {
+  const { user, profile } = useAuth();
+  const navigate = useNavigate();
+  const [rides, setRides] = useState<Ride[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [showCreateForm, setShowCreateForm] = useState(false);
+  const [editingRide, setEditingRide] = useState<Ride | null>(null);
+
+  useEffect(() => {
+    if (!user) {
+      navigate('/');
+      return;
+    }
+
+    if (profile?.user_type !== 'driver') {
+      navigate('/');
+      return;
+    }
+
+    fetchDriverRides();
+  }, [user, profile]);
+
+  const fetchDriverRides = async () => {
+    if (!user) return;
+
+    setLoading(true);
+    try {
+      const driverRides = await api.getDriverRides(user.id);
+      setRides(driverRides);
+    } catch (error) {
+      console.error('Error fetching driver rides:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleCancelRide = async (rideId: string) => {
+    if (!confirm('Êtes-vous sûr de vouloir supprimer ce trajet ?')) return;
+
+    try {
+      await api.cancelRide(rideId);
+      await fetchDriverRides();
+    } catch (error) {
+      console.error('Error cancelling ride:', error);
+      alert('Erreur lors de la suppression du trajet');
+    }
+  };
+
+  const handleToggleComplete = async (ride: Ride) => {
+    try {
+      const newStatus = ride.status === 'completed' ? 'active' : 'completed';
+
+      const { error } = await supabase
+        .from('rides')
+        .update({ status: newStatus })
+        .eq('id', ride.id);
+
+      if (error) throw error;
+      await fetchDriverRides();
+    } catch (error) {
+      console.error('Error toggling ride status:', error);
+      alert('Erreur lors de la modification du statut');
+    }
+  };
+
+  const formatDate = (dateStr: string | null) => {
+    if (!dateStr) return 'Date flexible';
+    const date = new Date(dateStr);
+    return date.toLocaleDateString('fr-FR', {
+      weekday: 'long',
+      day: 'numeric',
+      month: 'long',
+      year: 'numeric'
+    });
+  };
+
+  const formatTime = (timeStr: string | null) => {
+    if (!timeStr) return 'Heure flexible';
+    const [hours, minutes] = timeStr.split(':');
+    return `${hours}:${minutes}`;
+  };
+
+  const getRideTypeLabel = (type: string) => {
+    const labels = {
+      'ponctuel': 'Ponctuel',
+      'quotidien': 'Quotidien',
+      'hebdomadaire': 'Hebdomadaire',
+      'occasionnel': 'Occasionnel'
+    };
+    return labels[type as keyof typeof labels] || type;
+  };
+
+  const getRideTypeColor = (type: string) => {
+    const colors = {
+      'ponctuel': 'bg-blue-100 text-blue-800',
+      'quotidien': 'bg-green-100 text-green-800',
+      'hebdomadaire': 'bg-yellow-100 text-yellow-800',
+      'occasionnel': 'bg-gray-100 text-gray-800'
+    };
+    return colors[type as keyof typeof colors] || colors.occasionnel;
+  };
+
+  const getStatusColor = (status: string) => {
+    const colors = {
+      'active': 'bg-green-100 text-green-800',
+      'cancelled': 'bg-red-100 text-red-800',
+      'completed': 'bg-gray-100 text-gray-800'
+    };
+    return colors[status as keyof typeof colors] || colors.active;
+  };
+
+  const getStatusLabel = (status: string) => {
+    const labels = {
+      'active': 'Actif',
+      'cancelled': 'Annulé',
+      'completed': 'Terminé'
+    };
+    return labels[status as keyof typeof labels] || status;
+  };
+
+  if (!user || !profile || profile.user_type !== 'driver') {
+    return null;
+  }
+
+  return (
+    <div className="bg-gray-50 min-h-screen">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
+        <div className="flex items-center justify-between mb-8">
+          <div>
+            <h1 className="text-3xl font-bold text-gray-900">Mes trajets</h1>
+            <p className="text-gray-600 mt-1">
+              Gérez vos trajets et visualisez vos réservations
+            </p>
+          </div>
+          <button
+            onClick={() => setShowCreateForm(true)}
+            className="bg-black text-white px-6 py-3 rounded-lg font-medium hover:bg-gray-800 transition-colors duration-200 flex items-center space-x-2"
+          >
+            <Plus className="h-5 w-5" />
+            <span>Publier un trajet</span>
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="space-y-4">
+            {[...Array(3)].map((_, index) => (
+              <div key={index} className="bg-white rounded-xl border border-gray-200 p-6 animate-pulse">
+                <div className="h-6 bg-gray-200 rounded mb-4 w-1/3"></div>
+                <div className="h-4 bg-gray-200 rounded mb-2 w-1/2"></div>
+                <div className="h-4 bg-gray-200 rounded w-2/3"></div>
+              </div>
+            ))}
+          </div>
+        ) : rides.length > 0 ? (
+          <div className="space-y-4">
+            {rides.map((ride) => (
+              <div key={ride.id} className="bg-white rounded-xl border border-gray-200 p-6 hover:shadow-lg transition-shadow duration-300">
+                <div className="flex items-start justify-between">
+                  <div className="flex-1">
+                    <div className="flex items-center gap-2 mb-3">
+                      <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${getRideTypeColor(ride.ride_type)}`}>
+                        {getRideTypeLabel(ride.ride_type)}
+                      </span>
+                      <span className={`text-xs font-medium px-2.5 py-0.5 rounded-full ${getStatusColor(ride.status)}`}>
+                        {getStatusLabel(ride.status)}
+                      </span>
+                    </div>
+
+                    <div className="mb-2">
+                      <div className="flex items-center gap-4">
+                        <span className="text-lg font-semibold text-gray-900">{ride.departure_city}</span>
+                        <span className="text-gray-400">→</span>
+                        <span className="text-lg font-semibold text-gray-900">{ride.arrival_city}</span>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-6 text-sm text-gray-600 flex-wrap">
+                      <span>{formatDate(ride.departure_date)}</span>
+                      {ride.departure_time && <span>{formatTime(ride.departure_time)}</span>}
+                      <span>{ride.available_seats} / {ride.total_seats} places disponibles</span>
+                      <span className="font-semibold text-gray-900">
+                        {ride.price_per_seat.toLocaleString()} F {ride.price_type === 'par_voiture' ? '/ voiture' : '/ place'}
+                      </span>
+                    </div>
+                    {ride.description && (
+                      <div className="mt-2 text-sm text-gray-600 italic">
+                        {ride.description}
+                      </div>
+                    )}
+                  </div>
+
+                  {ride.status !== 'cancelled' && (
+                    <div className="flex items-center gap-2 ml-4">
+                      <button
+                        onClick={() => setEditingRide(ride)}
+                        className="p-2 text-blue-600 hover:bg-blue-50 rounded-lg transition-colors"
+                        title="Modifier le trajet"
+                      >
+                        <Edit2 className="h-5 w-5" />
+                      </button>
+                      <button
+                        onClick={() => handleToggleComplete(ride)}
+                        className={`p-2 rounded-lg transition-colors ${
+                          ride.status === 'completed'
+                            ? 'text-green-600 hover:bg-green-50'
+                            : 'text-gray-600 hover:bg-gray-100'
+                        }`}
+                        title={ride.status === 'completed' ? 'Réactiver le trajet' : 'Marquer comme complet'}
+                      >
+                        {ride.status === 'completed' ? (
+                          <RotateCcw className="h-5 w-5" />
+                        ) : (
+                          <CheckCircle className="h-5 w-5" />
+                        )}
+                      </button>
+                      <button
+                        onClick={() => handleCancelRide(ride.id)}
+                        className="p-2 text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        title="Supprimer le trajet"
+                      >
+                        <Trash2 className="h-5 w-5" />
+                      </button>
+                    </div>
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="text-center py-16 bg-white rounded-xl border border-gray-200">
+            <Car className="h-20 w-20 text-gray-400 mx-auto mb-6" />
+            <h3 className="text-2xl font-semibold text-gray-900 mb-4">Aucun trajet publié</h3>
+            <p className="text-gray-600 mb-8 max-w-md mx-auto">
+              Commencez à proposer vos trajets et gagnez de l'argent en aidant d'autres voyageurs.
+            </p>
+            <button
+              onClick={() => setShowCreateForm(true)}
+              className="bg-black text-white px-6 py-3 rounded-lg font-medium hover:bg-gray-800 transition-colors duration-200 inline-flex items-center space-x-2"
+            >
+              <Plus className="h-5 w-5" />
+              <span>Publier mon premier trajet</span>
+            </button>
+          </div>
+        )}
+      </div>
+
+      {showCreateForm && (
+        <CreateRideForm
+          onClose={() => setShowCreateForm(false)}
+          onSuccess={() => {
+            setShowCreateForm(false);
+            fetchDriverRides();
+          }}
+        />
+      )}
+
+      {editingRide && (
+        <EditRideModal
+          ride={editingRide}
+          onClose={() => setEditingRide(null)}
+          onSuccess={() => {
+            setEditingRide(null);
+            fetchDriverRides();
+          }}
+        />
+      )}
+    </div>
+  );
+};
+
+export default DriverDashboard;
